@@ -43,6 +43,7 @@
 #include "bt_defer.h"         /* the interrupt->task trampoline (TASK-level init) */
 #include "bt_keyfile.h"       /* link key persistence   (TASK level only)        */
 #include "bt_padshare.h"
+#include "bt_scroll.h"
 #include "bt_avshare.h"
 #include "bt_a2dp.h"
 #include "bt_sndreg.h"
@@ -5572,6 +5573,7 @@ static OSStatus ProbeFinalize(USBDeviceRef device, USBDeviceDescriptorPtr pDesc)
     /* ★ mouse: give the cursor device back before the trampoline goes. It clears its
      * own pointer FIRST so an interrupt arriving mid-teardown sees none and drops its
      * report, rather than using a device being disposed. */
+    BT_ScrollFinalize();
     BT_MouseFinalize();
     /* ★ the low-battery alert's record and string live in this fragment; a queued
      * notification must leave the Manager's queue before the fragment does. */

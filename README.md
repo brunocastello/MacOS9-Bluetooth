@@ -34,9 +34,18 @@ that Mac and on no other:
 
 | | |
 |---|---|
-| Mouse | Apple **Magic Mouse 2**: cursor, buttons and battery; no scrolling |
+| Mouse | Apple **Magic Mouse 2**: cursor, buttons and battery; scrolling is new and untested |
 | Gamepad | **8BitDo SN30 Pro**, see below |
 | Headphones | **P9A**, see below |
+
+## Scrolling
+
+Any mouse with a wheel, and a finger moved on a Magic Mouse 2, scroll the window under the
+pointer. Mac OS 9 has no such event, so the driver holds down an arrow of the window's scroll bar.
+A window that draws its own scroll bars instead of using the system's does not scroll. Mice are
+read by their own HID descriptor, so nothing is specific to one model.
+
+**Not tested on any Mac yet**, and no mouse with a wheel has been tried.
 
 ## Gamepads
 
