@@ -51,8 +51,8 @@ Tested with the Magic Mouse 2 on the iBook G4. No mouse with a wheel has been tr
 
 ## Gamepads
 
-The right button of any mouse is a Control-click, which opens contextual menus. This part is not
-tested yet.
+The right button of any mouse is a Control-click, which opens contextual menus. Tested with the
+Magic Mouse 2.
 
 A joystick or gamepad works as a keyboard and mouse: the d-pad, buttons and left stick type
 keys, the right stick moves the pointer, and pressing the sticks in clicks. The layout is read
@@ -82,7 +82,8 @@ The control panel shows the battery level of headphones that tell it over the Ha
 profile, which many do in steps of 10%. Calls and microphones are not supported.
 
 **Bluetooth Audio** is in the Sound control panel only while headphones or a speaker are
-connected. A program still using it when they go carries on through the speakers. A program that began to play on the speakers meanwhile stays on them until it is reopened.
+connected. A program still using it when they go carries on through the speakers. A program that
+began to play on the speakers meanwhile stays on them until it is reopened.
 
 Their buttons work too: volume and mute as on a keyboard, and play, pause, next and previous in
 iTunes while it is running. Many headphones change their volume by themselves and never tell.
