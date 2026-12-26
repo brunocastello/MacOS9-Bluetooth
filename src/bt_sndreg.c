@@ -99,6 +99,35 @@ static void Show(void)
 
 /* The Component Manager refuses while a program still has it open, which goes on on the
  * speakers (sound/bt_sound.c); it is asked again until that program lets go. */
+/* A program still has it open, so it cannot be unregistered: captured, it leaves every list,
+ * and that program goes on, on the speakers, and is back on the headphones when they are. */
+static void TakeOffLists(void)
+{
+    if (gK->speakerDev == 0) return;
+    gK->captured = (unsigned long)CaptureComponent((Component)gK->component,
+                                                   (Component)gK->speakerDev);
+    if (gK->captured == 0) return;
+    gK->shownFor = 0;
+    BT_AvLog(kAvLogOutput, 2UL);
+}
+
+static void PutBackOnLists(void)
+{
+    ComponentDescription cd;
+    Component c;
+    OSErr err = UncaptureComponent((Component)gK->captured);
+
+    gK->captured = 0;
+    cd.componentType         = kSoundOutputDeviceType;
+    cd.componentSubType      = (OSType)BT_SND_MAGIC;
+    cd.componentManufacturer = 0;
+    cd.componentFlags        = 0;
+    cd.componentFlagsMask    = 0;
+    c = FindNextComponent(0, &cd);
+    gK->component = gK->shownFor = (unsigned long)c;    /* none: Show makes another */
+    BT_AvLog(kAvLogOutput, err == noErr ? 3UL : 0x10000UL | (unsigned long)(unsigned short)err);
+}
+
 static void Hide(void)
 {
     static OSErr was;
@@ -112,6 +141,7 @@ static void Hide(void)
     if (err == noErr || err != was)
         BT_AvLog(kAvLogOutput, err == noErr ? 0UL : 0x10000UL | (unsigned long)(unsigned short)err);
     was = err;
+    if (err == validInstancesExist) TakeOffLists();
 }
 
 static void FindSpeakers(void)
@@ -136,6 +166,10 @@ void BT_SoundServiceAtTask(void)
 
     if (gK == NULL || gK->regMain == 0 || gK->regErr != 0) return;
     if (gK->speakerDev == 0) FindSpeakers();
+    if (gK->captured != 0) {
+        if (!gK->present) return;
+        PutBackOnLists();
+    }
     if (gK->component != 0
         && GetComponentInfo((Component)gK->component, &cd, NULL, NULL, NULL) != noErr)
         gK->component = gK->seen = 0;       /* gone without us: put it back */

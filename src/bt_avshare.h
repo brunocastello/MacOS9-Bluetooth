@@ -50,7 +50,8 @@ enum {
     kAvLogPlayer,           /* 1 iTunes is not running; 0x10000 | the answer of AESend */
     kAvLogTouch,            /* a mouse asked for its fingers: the HIDP answer, 0 = yes */
     kAvLogScroll,           /* one of these, the first time only */
-    kAvLogOutput            /* "Bluetooth Audio" shown 1, hidden 0, or 0x10000 | error */
+    kAvLogOutput            /* "Bluetooth Audio" shown 1, hidden 0, in use: captured 2,
+                             * given back 3; or 0x10000 | error */
 };
 enum { kScrollReady = 1, kScrollShared, kScrollDone, kScrollMissed, kScrollNoBar, kScrollOutside };
 

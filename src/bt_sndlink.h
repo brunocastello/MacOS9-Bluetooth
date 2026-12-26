@@ -12,7 +12,7 @@
 #define OS9BT_SNDLINK_H
 
 #define BT_SND_MAGIC  0x4254736EUL          /* 'BTsn', the Gestalt selector too */
-#define BT_SND_VERS   5UL
+#define BT_SND_VERS   6UL
 #define BT_SND_RING   16384UL               /* stereo frames, a power of two: 370 ms */
 #define BT_SND_RATE   44100UL
 
@@ -38,6 +38,7 @@ typedef struct {
     volatile unsigned long shownFor, speakerDev, asked;     /* see bt_sndpatch.h */
     unsigned long patch, patched;           /* its address; how often a panel got it */
     unsigned long chosen, setErr;
+    volatile unsigned long captured;        /* what gives it back; not 0 = off every list */
     short pcm[BT_SND_RING * 2];             /* left, right */
 } BTSoundLink;
 
