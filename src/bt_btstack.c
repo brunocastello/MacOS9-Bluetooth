@@ -49,6 +49,7 @@
 #include "bt_hidident.h"
 #include "bt_padshare.h"
 #include "bt_scroll.h"
+#include "bt_kinds.h"
 #include "bt_wheel.h"
 #include "bt_avshare.h"
 #include "bt_a2dp.h"
@@ -3115,6 +3116,7 @@ static void hci_event_handler(uint8_t packet_type, uint16_t channel,
         gConnReqLo = ((unsigned long)who[3] << 16)
                    | ((unsigned long)who[4] << 8) | (unsigned long)who[5];
         gConnReqCoD  = (unsigned long)hci_event_connection_request_get_class_of_device(packet);
+        BT_KindNote(who, gConnReqCoD);
         gConnReqType = 0x100UL | (unsigned long)
                        hci_event_connection_request_get_link_type(packet);
         /* ★★★ v8.2: REMEMBER IT, so the panel can offer it as a row to pair with.
@@ -3165,6 +3167,7 @@ static void hci_event_handler(uint8_t packet_type, uint16_t channel,
          * not a slip: both events carry the bd_addr at the same offset and hci.c:4781
          * does exactly this. There is no _notification_ accessor to use. */
         hci_event_link_key_request_get_bd_addr(packet, gJustBondedAddr);
+        BT_KindNote(gJustBondedAddr, CodForAddr(gJustBondedAddr));
         /* a1044pair2: and a fallback, for a pairing the DEVICE started, which ends with
          * no Authentication Complete on our side. See hid_out_fallback_timeout. */
         BT_HidOutFallbackArm();
@@ -4467,6 +4470,7 @@ static void hid_host_evt_handler(uint8_t type, uint16_t ch, uint8_t *packet,
                 short osl;
                 hid_subevent_connection_opened_get_bd_addr(packet, who);
                 HidDevClaim(oc, who);
+                BT_KindGuess(who, BT_KIND_HID);
                 /* ★ v15.5: keep the HCI handle so a Mode_Change can be attributed to a
                  * DEVICE. Without it the sniff interval is a number with no owner, and
                  * with two links that is the same as not having it. */

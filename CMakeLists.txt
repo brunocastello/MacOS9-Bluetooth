@@ -76,6 +76,7 @@ add_library(OS9BTProbe SHARED
     src/bt_remote.c
     src/bt_player.c
     src/bt_wheel.c
+    src/bt_kinds.c
     src/bt_scroll.c
     src/bt_sndreg.c
     ${CMAKE_CURRENT_BINARY_DIR}/bt_sound_code.c

@@ -21,6 +21,9 @@
 
 #include "bt_sndlink_mac.h"
 #include "bt_sndreg.h"
+#include "bt_a2dp.h"
+#include "bt_avshare.h"
+#include "bt_kinds.h"
 #include "bt_sndpatch.h"
 
 extern const unsigned char kSoundCode[];        /* made by scripts/bin-to-c.py */
@@ -96,10 +99,61 @@ static void Recall(void)
     DisposeHandle(h);
 }
 
+/* The name and the icon stay ours: one copy, made at startup, serves every time. */
+static Handle gNameH, gIconH;
+
+static void Show(void)
+{
+    ComponentDescription cd;
+    THz zone = GetZone();
+    cd.componentType         = kSoundOutputDeviceType;
+    cd.componentSubType      = (OSType)BT_SND_MAGIC;
+    cd.componentManufacturer = 'OS9B';
+    cd.componentFlags        = 0;
+    cd.componentFlagsMask    = 0;
+    SetZone(SystemZone());
+    /* The entry is a routine descriptor already. */
+    gK->component = (unsigned long)RegisterComponent(&cd, (ComponentRoutineUPP)gK->regMain,
+                                       registerComponentGlobal, gNameH, NULL, gIconH);
+    SetZone(zone);
+    if (gK->component == 0) gK->regErr = 0x10000UL | (unsigned long)(unsigned short)paramErr;
+    else gK->shownFor = gK->component;
+    BT_AvLog(kAvLogOutput, gK->component != 0 ? 1UL : gK->regErr);
+}
+
+/* The Component Manager refuses while a program has it open; the next time then. */
+static void Hide(void)
+{
+    static OSErr was;
+    OSErr err;
+    if ((unsigned long)Chosen() == gK->component) {
+        if (gK->speakerDev == 0) return;
+        (void)SoundOutputCall(BT_SND_SET, gK->speakerDev);
+        gK->chosen = (unsigned long)Chosen();
+    }
+    err = UnregisterComponent((Component)gK->component);
+    if (err == noErr) gK->component = gK->shownFor = 0;
+    if (err == noErr || err != was)
+        BT_AvLog(kAvLogOutput, err == noErr ? 0UL : 0x10000UL | (unsigned long)(unsigned short)err);
+    was = err;
+}
+
+/* "Bluetooth Audio" is offered only while headphones or a speaker are paired. */
+static void ShowOrHide(void)
+{
+    ComponentDescription cd;
+    if (gK->regMain == 0 || gK->regErr != 0) return;
+    if (gK->component != 0
+        && GetComponentInfo((Component)gK->component, &cd, NULL, NULL, NULL) != noErr)
+        gK->component = 0;                  /* gone without us: put it back */
+    if (gK->present || BT_AudioPaired()) { if (gK->component == 0) Show(); }
+    else if (gK->component != 0) Hide();
+}
+
 void BT_SoundServiceAtTask(void)
 {
     unsigned long now;
-    if (gK == NULL || gK->component == 0) return;
+    if (gK == NULL) return;
 
     if (gK->speakerDev == 0) {
         ComponentDescription cd, is;
@@ -114,6 +168,8 @@ void BT_SoundServiceAtTask(void)
                 && is.componentSubType != (OSType)BT_SND_MAGIC) break;
         gK->speakerDev = (unsigned long)c;
     }
+    ShowOrHide();
+    if (gK->component == 0) return;
 
     if (!gK->started) {
         gK->started = 1;
@@ -145,7 +201,7 @@ void *BT_SoundRegister(void)
     OSErr                err;
 
     gK = k;
-    if (k == NULL || k->component != 0 || k->regErr != 0) return k;
+    if (k == NULL || k->regMain != 0 || k->regErr != 0) return k;
 
     cd.componentType         = kSoundOutputDeviceType;
     cd.componentSubType      = (OSType)BT_SND_MAGIC;
@@ -171,15 +227,11 @@ void *BT_SoundRegister(void)
     if (err == noErr) {
         k->regStep = 4;
         k->regMain = (unsigned long)entry;
-        cd.componentManufacturer = 'OS9B';
-        /* The entry is a routine descriptor already. */
-        k->component = (unsigned long)RegisterComponent(&cd, (ComponentRoutineUPP)entry,
-                           registerComponentGlobal, SysHandle(kName, (Size)kName[0] + 1), NULL,
-                           SysHandle(kIcon, (Size)sizeof kIcon));
-        if (k->component == 0) err = paramErr;
+        gNameH = SysHandle(kName, (Size)kName[0] + 1);
+        gIconH = SysHandle(kIcon, (Size)sizeof kIcon);
     }
     SetZone(zone);
-    if (err == noErr) k->shownFor = k->component;
     k->regErr = err == noErr ? 0 : 0x10000UL | (unsigned long)(unsigned short)err;
+    if (err == noErr && BT_AudioPaired()) Show();
     return k;
 }

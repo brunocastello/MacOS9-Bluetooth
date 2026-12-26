@@ -44,6 +44,7 @@
 #include "bt_keyfile.h"       /* link key persistence   (TASK level only)        */
 #include "bt_padshare.h"
 #include "bt_scroll.h"
+#include "bt_kinds.h"
 #include "bt_avshare.h"
 #include "bt_a2dp.h"
 #include "bt_sndreg.h"
@@ -5377,6 +5378,7 @@ static OSStatus ProbeInitialize(USBDeviceRef device, USBDeviceDescriptorPtr pDes
     BT_KeyFileLoad();
     BT_LoadShowAllFlag();
     BT_LoadPadProfiles();
+    BT_KindsLoad();
     BT_AvLinkSound(BT_SoundRegister());
     BT_ScrollLoad();
     BT_LoadWakeFlag();       /* btwake1: sets gWakeAllowed and asks for the apply */
@@ -5511,6 +5513,7 @@ static OSStatus ProbeInitializeInterface(UInt32 interfaceNum,
      * level, and both of these need it. See the note there. */
     BT_DeferInit();
     BT_KeyFileLoad();
+    BT_KindsLoad();
     BT_AvLinkSound(BT_SoundRegister());
     BT_ScrollLoad();
 
