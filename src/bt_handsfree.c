@@ -158,18 +158,18 @@ static void Send(void)
 
 /* ---- the channel ---- */
 
-static void Begin(btstack_timer_source_t *ts);
+static void HfBegin(btstack_timer_source_t *ts);
 static void BeginIn(unsigned long ms)
 {
     BT_HfStop();
     if (gTries >= kMaxTries) return;
-    btstack_run_loop_set_timer_handler(&gTimer, &Begin);
+    btstack_run_loop_set_timer_handler(&gTimer, &HfBegin);
     btstack_run_loop_set_timer(&gTimer, ms);
     btstack_run_loop_add_timer(&gTimer);
     gTimerOn = 1;
 }
 
-static void Handler(uint8_t type, uint16_t ch, uint8_t *p, uint16_t size)
+static void HfHandler(uint8_t type, uint16_t ch, uint8_t *p, uint16_t size)
 {
     if (type == RFCOMM_DATA_PACKET) {
         if (ch == gCid) Received(p, size);
@@ -184,7 +184,7 @@ static void Handler(uint8_t type, uint16_t ch, uint8_t *p, uint16_t size)
         BT_AvLog(kAvLogHfService, ((unsigned long)sdp_event_query_complete_get_status(p) << 8) | gServer);
         if (sdp_event_query_complete_get_status(p) != 0 || gServer == 0 || gCid != 0) break;
         gLineLen = gOutLen = gLong = 0;
-        if (rfcomm_create_channel(&Handler, gAddr, gServer, &gCid) != ERROR_CODE_SUCCESS) {
+        if (rfcomm_create_channel(&HfHandler, gAddr, gServer, &gCid) != ERROR_CODE_SUCCESS) {
             gCid = 0;
             BeginIn(kAgainMs);
         }
@@ -206,7 +206,7 @@ static void Handler(uint8_t type, uint16_t ch, uint8_t *p, uint16_t size)
     }
 }
 
-static void Begin(btstack_timer_source_t *ts)
+static void HfBegin(btstack_timer_source_t *ts)
 {
     (void)ts;
     gTimerOn = 0;
@@ -215,7 +215,7 @@ static void Begin(btstack_timer_source_t *ts)
     gTries++;
     gServer = 0;
     /* Refused while another query runs: the sound channel's, or a gamepad's. */
-    if (sdp_client_query_rfcomm_channel_and_name_for_service_class_uuid(&Handler, gAddr,
+    if (sdp_client_query_rfcomm_channel_and_name_for_service_class_uuid(&HfHandler, gAddr,
             BLUETOOTH_SERVICE_CLASS_HANDSFREE) != ERROR_CODE_SUCCESS) BeginIn(kAgainMs);
 }
 

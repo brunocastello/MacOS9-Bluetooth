@@ -40,7 +40,7 @@ static void event(int type, int a, int b)
     memset(p, 0, sizeof p);
     p[0] = (uint8_t)type; p[1] = 20; p[2] = (uint8_t)a;
     if (type == RFCOMM_EVENT_CHANNEL_OPENED) p[12] = (uint8_t)b;
-    Handler(HCI_EVENT_PACKET, 0, p, sizeof p);
+    HfHandler(HCI_EVENT_PACKET, 0, p, sizeof p);
 }
 /* Sends `s` in pieces of `cut` bytes and compares the whole answer. */
 static void talk(const char *s, int cut, const char *want)
@@ -49,7 +49,7 @@ static void talk(const char *s, int cut, const char *want)
     sentLen = 0; sent[0] = 0;
     for (; at < n; at += k) {
         k = n - at < cut ? n - at : cut;
-        Handler(RFCOMM_DATA_PACKET, 9, (uint8_t *)s + at, (uint16_t)k);
+        HfHandler(RFCOMM_DATA_PACKET, 9, (uint8_t *)s + at, (uint16_t)k);
     }
     while (asked) { asked = 0; event(RFCOMM_EVENT_CAN_SEND_NOW, 9, 0); }
     if (strcmp(sent, want) != 0) { printf("  FAIL %s -> [%s]\n", s, sent); bad++; }
