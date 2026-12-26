@@ -78,9 +78,9 @@ accepts. **Sound Test…** plays a tune, and its
 The control panel shows the battery level of headphones that tell it over the Hands-Free
 profile, which many do in steps of 10%. Calls and microphones are not supported.
 
-The output is offered only while headphones or a speaker are paired. After pairing the first one it
-should appear without a restart; a program that has it open can keep it there until the next restart.
-This part is not tested yet.
+**Bluetooth Audio** is in the Sound control panel only while headphones or a speaker are
+connected. If a program is still using it when they go, it leaves when that program lets go. A
+program that began to play on the speakers meanwhile stays on them until it is reopened.
 
 Their buttons work too: volume and mute as on a keyboard, and play, pause, next and previous in
 iTunes while it is running. Many headphones change their volume by themselves and never tell.

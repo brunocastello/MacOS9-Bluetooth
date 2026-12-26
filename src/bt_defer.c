@@ -53,7 +53,6 @@
 #include "bt_pump.h"            /* the counters bt_probe.c mirrors */
 #include "bt_defer.h"
 #include "bt_remote.h"
-#include "bt_kinds.h"
 #include "bt_scroll.h"
 #include "bt_keyfile.h"
 #include "bt_sndreg.h"
@@ -109,7 +108,6 @@ static pascal void bt_defer_resp(NMRecPtr nmReqPtr)
      * own flag and returns. Self-healing if a request is coalesced away: every dropped
      * report asks again. */
     BT_MouseServiceAtTask();
-    BT_KindsFlushIfDirty();
     BT_SoundServiceAtTask();
     BT_PlayerServiceAtTask();
     BT_ScrollServiceAtTask();

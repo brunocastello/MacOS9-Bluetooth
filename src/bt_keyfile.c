@@ -46,7 +46,6 @@
 #include "bt_pump.h"
 #include "bt_keyfile.h"
 #include "bt_padshare.h"
-#include "bt_kinds.h"
 #include "bt_linkkey_db.h"
 #include "bt_defer.h"    /* v14.3: BT_BatteryNote must ASK for task level, not just
                           * mark dirty -- see the note there. ENQUEUE ONLY, so it is
@@ -799,66 +798,4 @@ void BT_BatteryFlushIfDirty(void)
         gBatFlushErr++;
         (void)FSpDelete(&tmp);
     }
-}
-
-/* ---- what kind each device is (bt_kinds.h) ---- *
- * magic, version, count, then the records. Written in place: a file cut short only makes some
- * devices unknown again. */
-#define kKindMagic 0x42544B44UL     /* 'BTKD' */
-#define kKindVers  1UL
-
-static int KindSpec(FSSpec *spec)
-{
-    short v;
-    long  dir;
-    OSErr err;
-    if (FindFolder(kOnSystemDisk, kPreferencesFolderType, kDontCreateFolder, &v, &dir) != noErr)
-        return 0;
-    err = FSMakeFSSpec(v, dir, "\pBluetooth Device Kinds", spec);
-    return err == noErr || err == fnfErr;
-}
-
-void BT_KindsLoad(void)
-{
-    static int    done;
-    FSSpec        spec;
-    BTKind        rec;
-    unsigned long hdr[3], i;
-    long          n = (long)sizeof hdr;
-    short         ref;
-
-    if (done) return;
-    done = 1;
-    if (!KindSpec(&spec) || FSpOpenDF(&spec, fsRdPerm, &ref) != noErr) return;
-    if (FSRead(ref, &n, hdr) == noErr && hdr[0] == kKindMagic && hdr[1] == kKindVers)
-        for (i = 0; i < hdr[2] && gKindCount < BT_KINDS_MAX; i++) {
-            n = (long)sizeof rec;
-            if (FSRead(ref, &n, &rec) != noErr) break;
-            gKinds[gKindCount++] = rec;
-        }
-    (void)FSClose(ref);
-}
-
-void BT_KindsFlushIfDirty(void)
-{
-    FSSpec        spec;
-    unsigned long hdr[3];
-    long          n = (long)sizeof hdr;
-    short         ref;
-    OSErr         err;
-
-    if (!gKindsDirty) return;
-    gKindsDirty = 0;
-    if (!KindSpec(&spec)) return;
-    err = FSpCreate(&spec, 'BTcp', 'BTKd', smSystemScript);
-    if ((err != noErr && err != dupFNErr) || FSpOpenDF(&spec, fsWrPerm, &ref) != noErr) return;
-    hdr[0] = kKindMagic;
-    hdr[1] = kKindVers;
-    hdr[2] = (unsigned long)gKindCount;
-    (void)SetEOF(ref, 0);
-    if (FSWrite(ref, &n, hdr) == noErr) {
-        n = (long)hdr[2] * (long)sizeof(BTKind);
-        (void)FSWrite(ref, &n, gKinds);
-    }
-    (void)FSClose(ref);
 }

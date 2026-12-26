@@ -26,7 +26,6 @@
 #include "bt_defer.h"
 #include "bt_handsfree.h"
 #include "bt_remote.h"
-#include "bt_kinds.h"
 
 /* Pairing ends with BTstack dropping the link, and a device that calls us needs a moment to
  * open its own channel first. */
@@ -296,8 +295,8 @@ static void WatchSound(void)
 
     gLink->present = (unsigned long)gOpen;
     /* bt_sndreg.c has something to do at task level; asked again until it is done. */
-    if ((gLink->component != 0 || (gLink->present && gLink->regMain != 0 && gLink->regErr == 0))
-        && (!gLink->started || gLink->seen != gLink->present)) {
+    if (gLink->regMain != 0 && gLink->regErr == 0
+        && (gLink->present ? !gLink->seen : gLink->component != 0)) {
         static int wait;
         if (--wait <= 0) { wait = 50; BT_DeferRequest(); }
     }
@@ -501,7 +500,6 @@ static void Handler(uint8_t type, uint16_t ch, uint8_t *p, uint16_t size)
         gOpen = 1;
         gTries = gBack = 0;
         gSh.state = kAvOpen;
-        BT_KindGuess(gAddr, BT_KIND_AUDIO);
         BT_HfStart(gAddr);
         BT_RcStart(gAddr);
         if (gWantTune) StartStream();

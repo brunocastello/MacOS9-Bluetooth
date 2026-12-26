@@ -23,7 +23,6 @@
 #include "bt_sndreg.h"
 #include "bt_a2dp.h"
 #include "bt_avshare.h"
-#include "bt_kinds.h"
 #include "bt_sndpatch.h"
 
 extern const unsigned char kSoundCode[];        /* made by scripts/bin-to-c.py */
@@ -76,29 +75,6 @@ static void ChooseOurs(void)
     gK->chosen = (unsigned long)Chosen();
 }
 
-static const Str255 kPrefName = "\pBluetooth Output";
-
-static void Remember(unsigned long wanted)
-{
-    Handle h;
-    if (gK->wanted == wanted) return;
-    gK->wanted = wanted;
-    h = NewHandle(sizeof wanted);
-    if (h == NULL) return;
-    *(unsigned long *)*h = wanted;
-    (void)SetSoundPreference(BT_SND_MAGIC, (StringPtr)kPrefName, h);
-    DisposeHandle(h);
-}
-
-static void Recall(void)
-{
-    Handle h = NewHandle(sizeof(unsigned long));
-    if (h == NULL) return;
-    if (GetSoundPreference(BT_SND_MAGIC, (StringPtr)kPrefName, h) == noErr
-        && GetHandleSize(h) >= (Size)sizeof(unsigned long)) gK->wanted = *(unsigned long *)*h;
-    DisposeHandle(h);
-}
-
 /* The name and the icon stay ours: one copy, made at startup, serves every time. */
 static Handle gNameH, gIconH;
 
@@ -121,16 +97,16 @@ static void Show(void)
     BT_AvLog(kAvLogOutput, gK->component != 0 ? 1UL : gK->regErr);
 }
 
-/* The Component Manager refuses while a program has it open; the next time then. */
+/* The Component Manager refuses while a program still has it open, which goes on on the
+ * speakers (sound/bt_sound.c); it is asked again until that program lets go. */
 static void Hide(void)
 {
     static OSErr was;
     OSErr err;
-    if ((unsigned long)Chosen() == gK->component) {
-        if (gK->speakerDev == 0) return;
-        (void)SoundOutputCall(BT_SND_SET, gK->speakerDev);
-        gK->chosen = (unsigned long)Chosen();
-    }
+    if ((unsigned long)Chosen() == gK->component && gK->speakerDev != 0)
+        gK->setErr = 0x10000UL
+                   | (unsigned short)SoundOutputCall(BT_SND_SET, gK->speakerDev);
+    gK->chosen = (unsigned long)Chosen();
     err = UnregisterComponent((Component)gK->component);
     if (err == noErr) gK->component = gK->shownFor = 0;
     if (err == noErr || err != was)
@@ -138,57 +114,43 @@ static void Hide(void)
     was = err;
 }
 
-/* "Bluetooth Audio" is offered only while headphones or a speaker are paired. */
-static void ShowOrHide(void)
+static void FindSpeakers(void)
 {
-    ComponentDescription cd;
-    if (gK->regMain == 0 || gK->regErr != 0) return;
-    if (gK->component != 0
-        && GetComponentInfo((Component)gK->component, &cd, NULL, NULL, NULL) != noErr)
-        gK->component = 0;                  /* gone without us: put it back */
-    if (gK->present || BT_AudioPaired()) { if (gK->component == 0) Show(); }
-    else if (gK->component != 0) Hide();
+    ComponentDescription cd, is;
+    Component c = 0;
+    cd.componentType         = kSoundOutputDeviceType;
+    cd.componentSubType      = 0;
+    cd.componentManufacturer = 0;
+    cd.componentFlags        = 0;
+    cd.componentFlagsMask    = 0;
+    while ((c = FindNextComponent(c, &cd)) != 0)
+        if (GetComponentInfo(c, &is, NULL, NULL, NULL) == noErr
+            && is.componentSubType != (OSType)BT_SND_MAGIC) break;
+    gK->speakerDev = (unsigned long)c;
 }
 
+/* "Bluetooth Audio" is offered, and chosen, while headphones or a speaker are connected. */
 void BT_SoundServiceAtTask(void)
 {
-    unsigned long now;
-    if (gK == NULL) return;
+    ComponentDescription cd;
 
-    if (gK->speakerDev == 0) {
-        ComponentDescription cd, is;
-        Component c = 0;
-        cd.componentType         = kSoundOutputDeviceType;
-        cd.componentSubType      = 0;
-        cd.componentManufacturer = 0;
-        cd.componentFlags        = 0;
-        cd.componentFlagsMask    = 0;
-        while ((c = FindNextComponent(c, &cd)) != 0)
-            if (GetComponentInfo(c, &is, NULL, NULL, NULL) == noErr
-                && is.componentSubType != (OSType)BT_SND_MAGIC) break;
-        gK->speakerDev = (unsigned long)c;
-    }
-    ShowOrHide();
-    if (gK->component == 0) return;
-
-    if (!gK->started) {
-        gK->started = 1;
-        Recall();
-        if (gK->wanted) ChooseOurs();
-    }
-    now = gK->present;
-    if (now == gK->seen) return;
-    gK->seen = now;
-    if (now) {
+    if (gK == NULL || gK->regMain == 0 || gK->regErr != 0) return;
+    if (gK->speakerDev == 0) FindSpeakers();
+    if (gK->component != 0
+        && GetComponentInfo((Component)gK->component, &cd, NULL, NULL, NULL) != noErr)
+        gK->component = gK->seen = 0;       /* gone without us: put it back */
+    if (gK->present) {
+        if (gK->component == 0) Show();
+        if (gK->component == 0 || gK->seen) return;
+        gK->seen = 1;
         ChooseOurs();
-        Remember(1);
     } else {
-        gK->chosen = (unsigned long)Chosen();
-        /* Another output was picked while they were on: not ours to undo at startup. */
-        if (gK->chosen != gK->component) Remember(0);
+        gK->seen = 0;
+        if (gK->component != 0) Hide();
     }
 }
 
+/* Task level, at startup: the code is loaded then, so that it belongs to no program. */
 void *BT_SoundRegister(void)
 {
     static const unsigned char kName[] = "\pBluetooth Audio";
@@ -232,6 +194,5 @@ void *BT_SoundRegister(void)
     }
     SetZone(zone);
     k->regErr = err == noErr ? 0 : 0x10000UL | (unsigned long)(unsigned short)err;
-    if (err == noErr && BT_AudioPaired()) Show();
     return k;
 }
