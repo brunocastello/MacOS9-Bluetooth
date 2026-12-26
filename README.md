@@ -41,11 +41,13 @@ that Mac and on no other:
 ## Scrolling
 
 Any mouse with a wheel, and a finger moved on a Magic Mouse 2, scroll the window under the
-pointer. Mac OS 9 has no such event, so the driver holds down an arrow of the window's scroll bar.
-A window that draws its own scroll bars instead of using the system's does not scroll. Mice are
-read by their own HID descriptor, so nothing is specific to one model.
+pointer if it is the front one. Mac OS 9 has no such event, so the driver has the program run its
+own scroll bar procedure, once per line; the code is that of
+[MacOS9-Trackpad](https://github.com/brunocastello/MacOS9-Trackpad), and with both installed they
+share it. A window that draws its own scroll bars instead of using the system's does not scroll.
+Mice are read by their own HID descriptor, so nothing is specific to one model.
 
-**Not tested on any Mac yet**, and no mouse with a wheel has been tried.
+**Not tested with a Bluetooth mouse yet**, and no mouse with a wheel has been tried.
 
 ## Gamepads
 

@@ -51,7 +51,7 @@ enum {
     kAvLogTouch,            /* a mouse asked for its fingers: the HIDP answer, 0 = yes */
     kAvLogScroll            /* one of these, the first time only */
 };
-enum { kScrollReady = 1, kScrollPressed, kScrollNoBar, kScrollNoMemory };
+enum { kScrollReady = 1, kScrollShared, kScrollDone, kScrollMissed, kScrollNoBar, kScrollOutside };
 
 typedef struct {
     unsigned long magic, version;

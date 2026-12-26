@@ -5378,6 +5378,7 @@ static OSStatus ProbeInitialize(USBDeviceRef device, USBDeviceDescriptorPtr pDes
     BT_LoadShowAllFlag();
     BT_LoadPadProfiles();
     BT_AvLinkSound(BT_SoundRegister());
+    BT_ScrollLoad();
     BT_LoadWakeFlag();       /* btwake1: sets gWakeAllowed and asks for the apply */
 
     /* ★★★★★★ v14.4: ASK FOR ONE TASK-LEVEL HOP, AND THIS IS WHY YOU HAD TO REBOOT TWICE
@@ -5511,6 +5512,7 @@ static OSStatus ProbeInitializeInterface(UInt32 interfaceNum,
     BT_DeferInit();
     BT_KeyFileLoad();
     BT_AvLinkSound(BT_SoundRegister());
+    BT_ScrollLoad();
 
     InitPB(&gCfgPB, interfaceRef, ConfigStep);
     gCfgPB.usbRefcon = kConfigIface;     /* skip find/set-config/new-ref/set-iface */
@@ -5573,7 +5575,6 @@ static OSStatus ProbeFinalize(USBDeviceRef device, USBDeviceDescriptorPtr pDesc)
     /* ★ mouse: give the cursor device back before the trampoline goes. It clears its
      * own pointer FIRST so an interrupt arriving mid-teardown sees none and drops its
      * report, rather than using a device being disposed. */
-    BT_ScrollFinalize();
     BT_MouseFinalize();
     /* ★ the low-battery alert's record and string live in this fragment; a queued
      * notification must leave the Manager's queue before the fragment does. */

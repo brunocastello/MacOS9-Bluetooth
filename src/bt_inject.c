@@ -28,7 +28,6 @@
 
 #include "bt_bootreport.h"
 #include "bt_inject.h"
-#include "bt_scroll.h"
 #include "bt_defer.h"    /* the sanctioned interrupt -> task hop */
 #include "bt_adbdiag.h"  /* adbhook2: the wake hook's record, shared with BTCheck */
 
@@ -760,12 +759,6 @@ void BT_InjectMouse(short dx, short dy, unsigned char buttons, short wheel)
      * it means a device that DOES send one shows up in the log instead of the field
      * being silently dropped and later rediscovered. */
     if (wheel != 0) gMouseWheelSeen++;
-
-    /* A scroll arrow is being held for the wheel (bt_scroll.c). A real click comes first. */
-    if (BT_ScrollHolding()) {
-        if (b != 0) BT_ScrollRelease();
-        else dx = dy = 0;
-    }
 
     if (dev == 0) {
         /* No device yet (or, adbhook1, none while ADBReInit replaces it, or a rebind

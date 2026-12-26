@@ -134,7 +134,7 @@ ENTRIES = ['ConfigStep', 'ConfigStepAny', 'ConfigDone', 'CmdCompletion',
            # interrupt-level verdict and produce false positives.
            'bt_scan_start_sih',
            # bt_a2dp.c: BTstack's callback and its timer.
-           'Handler', 'Connect', 'HfHandler', 'HfBegin', 'RcHandler', 'RcCall', 'ScrollTick',
+           'Handler', 'Connect', 'HfHandler', 'HfBegin', 'RcHandler', 'RcCall',
            # M8: the On/Off control, same kind of root and the same reasoning. A new
            # SecondaryInterruptHandler2 MUST be added here in the commit that creates
            # it -- it is unreachable from any completion by static call graph while

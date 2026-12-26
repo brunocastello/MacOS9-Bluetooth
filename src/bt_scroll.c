@@ -1,254 +1,163 @@
 /*
- * bt_scroll.c -- Mac OS 9 has no scroll wheel event, so the window under the pointer is
- * scrolled the way a hand would do it: by holding down an arrow of its scroll bar.
+ * bt_scroll.c -- scrolling, with the code of the MacOS9-Trackpad driver (scroll/hook.c), where
+ * it was made and tested. Mac OS 9 has no scroll wheel event: that code makes the program in
+ * front call TrackControl for its scroll bar, and there runs the program's own scrolling
+ * procedure once per line. It is 68K code, carried here as bytes, and it lives in the system
+ * heap for good, so nothing has to be undone when this driver goes away.
  *
- * An event filter (jGNEFilter) runs inside the program in front whenever it asks for an event.
- * When it is about to be told "nothing happened", the filter looks for the vertical scroll bar
- * beside the pointer and hands it a mouse click on that bar's arrow. For as long as the arrow
- * is held, the low-memory mouse position and button say so; the pointer on the screen is not
- * redrawn and stays put. A timer lets go, always, whatever the program does.
- *
- * The filter is installed by the first scroll, so a Mac whose mouse has no wheel never has it.
+ * With the trackpad driver installed too there is one copy, whoever loads first, and one count
+ * of lines, the trackpad's. That driver puts the event filter in at its own first scroll and does
+ * not look whether it is in already, which would make the filter call itself for ever. So when
+ * it goes in from here it does so behind a few instructions that step aside in that case.
  */
-#include <Controls.h>
-#include <ControlDefinitions.h>
 #include <Events.h>
-#include <LowMem.h>
+#include <Gestalt.h>
 #include <MacMemory.h>
-#include <MacWindows.h>
+#include <MixedMode.h>
 #include <Processes.h>
-#include <Quickdraw.h>
-#include <Timer.h>
 #include "bt_a2dp.h"
 #include "bt_avshare.h"
 #include "bt_defer.h"
 #include "bt_scroll.h"
+#include "../scroll/sc_shared.h"
+#include "../scroll/tp_shared.h"
 
-#define kTickMs     16
-#define kLineTicks  2           /* of the timer, for one line */
-#define kMinTicks   6           /* shorter and a busy program would miss the click */
-#define kMaxTicks   180         /* three seconds */
-#define kMaxLines   30          /* still owed */
-#define kStaleTicks 30UL        /* half a second: the program was busy, forget it */
+#define kGNEFilter   ((volatile unsigned long *)0x29A)
+#define kApplZone    ((volatile unsigned long *)0x2AA)
+#define kMaxOwed     64
+#define kLookTicks   60UL       /* how often the counters are looked at */
 
-static volatile long          gPend;        /* lines owed, signed */
-static volatile unsigned long gPendAt;
-static volatile int           gDown;        /* the arrow is held */
-static int                    gDir, gTicks;
-static Point                  gArrow, gWas;
+extern const unsigned char kScrollCode[];       /* made by scripts/bin-to-c.py */
+extern const unsigned long kScrollCodeSize;
 
-static TMTask                 gTM;
-static TimerUPP               gTimerUPP;
-static GetNextEventFilterUPP  gFilterUPP, gOld;
-static int                    gReady, gFailed;
-static unsigned long          gSaid;
+static ScBlock                *gHook;
+static TpScrollBlock * volatile gCount;         /* set when all is ready */
+static volatile long           gEighths;        /* of a line, not handed on yet; down positive */
+static unsigned long           gLooked, gSaid;
 
-/* Six bytes of 68k code, "push the long at +8, return", and that long: where to go. Other
- * filters may have been put in front of ours by the time the driver goes away, so this block
- * stays for ever and is then pointed at whoever came before. */
-static unsigned short        *gStub;
-
-/* What happened, once: the log is short. */
-static void Say(unsigned long what)
+static void Say(unsigned long what)             /* once each: the log is short */
 {
     if (gSaid & (1UL << what)) return;
     gSaid |= 1UL << what;
     BT_AvLog(kAvLogScroll, what);
 }
 
-/* ---- interrupt level ---- */
-
-int BT_ScrollHolding(void) { return gDown; }
-
-void BT_ScrollRelease(void)
+/* During startup, as the trackpad driver does. It sets itself up; nothing calls it yet. */
+void BT_ScrollLoad(void)
 {
-    Point now;
-    if (!gDown) return;
-    gDown = 0;
-    LMSetMouseButtonState(0x80);
-    (void)PostEvent(mouseUp, 0);
-    /* Another mouse may have moved the pointer meanwhile. */
-    now = LMGetMouseLocation();
-    if (now.h == gArrow.h && now.v == gArrow.v) LMSetMouseLocation(gWas);
-}
+    static int    done;
+    Ptr           code;
+    unsigned long zone;
+    long          v;
 
-static pascal void ScrollTick(TMTaskPtr tm)
-{
-    if (!gDown) return;
-    gTicks++;
-    if (gTicks % kLineTicks == 0 && gPend * gDir > 0) gPend -= gDir;
-    if (gTicks >= kMaxTicks || (gTicks >= kMinTicks && gPend * gDir <= 0)) {
-        BT_ScrollRelease();
-        return;
+    if (done) return;
+    done = 1;
+    if (Gestalt(kScSelector, &v) != noErr) {
+        code = NewPtrSys((Size)kScrollCodeSize);
+        if (code == NULL) return;
+        BlockMove(kScrollCode, code, (Size)kScrollCodeSize);    /* flushes the caches */
+        /* With no application zone it puts its globals in the system heap. */
+        zone = *kApplZone;
+        *kApplZone = 0;
+        (void)CallUniversalProc((UniversalProcPtr)code, 0);
+        *kApplZone = zone;
+        if (Gestalt(kScSelector, &v) != noErr) return;
     }
-    PrimeTime((QElemPtr)tm, kTickMs);
+    if (((ScBlock *)v)->magic == kScMagic) gHook = (ScBlock *)v;
 }
 
+/* Interrupt level. The code scrolls speed/8 lines for each count. */
 void BT_ScrollBy(short lines)
 {
-    long want = gPend;
-    if (lines == 0 || gFailed) return;
-    if (want * lines < 0) want = 0;             /* the other way: at once */
-    want += lines;
-    if (want > kMaxLines)  want = kMaxLines;
-    if (want < -kMaxLines) want = -kMaxLines;
-    gPend   = want;
-    gPendAt = TickCount();
-    if (!gDown) BT_DeferRequest();              /* to install, and to wake the program */
+    TpScrollBlock *b = gCount;
+    unsigned long  now;
+    long           n, speed;
+
+    if (lines == 0 || gHook == NULL) return;
+    now = TickCount();
+    if (b == NULL || now - gLooked > kLookTicks) { gLooked = now; BT_DeferRequest(); }
+    if (b == NULL) return;
+    if (lines > kMaxOwed)  lines = kMaxOwed;
+    if (lines < -kMaxOwed) lines = -kMaxOwed;
+    if (gEighths * lines > 0) gEighths = 0;     /* the other way: at once */
+    gEighths -= (long)lines * 8;
+    speed = (long)gHook->speed;
+    if (speed <= 0) return;
+    n = gEighths / speed;
+    gEighths -= n * speed;
+    if (n == 0) return;
+    b->lines += n;
+    b->tick   = now;
 }
 
-/* ---- inside the program in front ---- */
-
-static int IsBar(ControlRef c, const Rect *r)
+static int FinderRuns(void)
 {
-    return (**c).contrlVis != 0 && (**c).contrlHilite < 254
-        && r->right - r->left >= 10 && r->right - r->left <= 20 && r->bottom - r->top >= 48;
-}
-
-/* The arrow's place, in the window's coordinates. Both arrows may be at one end. */
-static int ArrowOf(ControlRef c, const Rect *r, short part, Point *at)
-{
-    static const short kFrom[] = { 8, 24 };
-    short i;
-    at->h = (short)((r->left + r->right) / 2);
-    for (i = 0; i < 2; i++) {
-        at->v = (short)(part == kControlUpButtonPart ? r->top + kFrom[i] : r->bottom - kFrom[i]);
-        if (TestControl(c, *at) == part) return 1;
-    }
-    for (i = 0; i < 2; i++) {
-        at->v = (short)(part == kControlUpButtonPart ? r->bottom - kFrom[i] : r->top + kFrom[i]);
-        if (TestControl(c, *at) == part) return 1;
+    ProcessSerialNumber psn;
+    ProcessInfoRec      info;
+    psn.highLongOfPSN = 0;
+    psn.lowLongOfPSN  = kNoProcess;
+    while (GetNextProcess(&psn) == noErr) {
+        BlockZero(&info, sizeof info);
+        info.processInfoLength = sizeof info;
+        if (GetProcessInformation(&psn, &info) == noErr && info.processSignature == 'MACS') return 1;
     }
     return 0;
 }
 
-/* The nearest bar to the right of the pointer and level with it, else any bar. */
-static int FindArrow(WindowRef w, Point mouse, short part, Point *at)
+/* "While the saved filter is the one we saved, go to the scrolling code; else the trackpad
+ * driver has put it in itself: go on to that one." No register is touched. */
+static int PutFilterIn(void)
 {
-    ControlRef c = (ControlRef)((WindowPeek)w)->controlList;
-    long       best = 0x7FFFFFFFL;
-    int        n;
-    for (n = 0; c != NULL && n < 300; n++, c = (**c).nextControl) {
-        Rect  r = (**c).contrlRect;
-        Point p;
-        long  far = (long)r.right - mouse.h;
-        if (!IsBar(c, &r)) continue;
-        if (far < 0) far = 20000L - far;
-        if (mouse.v < r.top || mouse.v >= r.bottom) far += 50000L;
-        if (far >= best || !ArrowOf(c, &r, part, &p)) continue;
-        best = far;
-        *at = p;
+    unsigned short c[15], *at = (unsigned short *)NewPtrSys((Size)sizeof c);
+    unsigned long  old, next;
+
+    if (at == NULL) return 0;
+    old  = *kGNEFilter;
+    next = old != 0 ? old : (unsigned long)(at + 14);           /* nobody: our RTS */
+#define LONG(i, v) (c[i] = (unsigned short)((v) >> 16), c[(i) + 1] = (unsigned short)(v))
+    c[0]  = 0x2F39; LONG(1, gHook->oldSlot);    /*    move.l oldSlot, -(sp) */
+    c[3]  = 0x0C97; LONG(4, old);               /*    cmpi.l #old, (sp)     */
+    c[6]  = 0x6608;                             /*    bne.s  1f             */
+    c[7]  = 0x2EBC; LONG(8, gHook->entry);      /*    move.l #entry, (sp)   */
+    c[10] = 0x4E75;                             /*    rts                   */
+    c[11] = 0x2EBC; LONG(12, next);             /* 1: move.l #next, (sp)    */
+    c[14] = 0x4E75;                             /*    rts                   */
+#undef LONG
+    BlockMove(c, at, (Size)sizeof c);
+    *(volatile unsigned long *)gHook->oldSlot = old;
+    *kGNEFilter = (unsigned long)at;
+    return 1;
+}
+
+static void GetReady(void)
+{
+    TpScrollBlock *b = NULL;
+    long           v;
+
+    if (!FinderRuns()) return;                  /* the next scroll asks again */
+    if (Gestalt(kTpScrollSelector, &v) == noErr && ((TpScrollBlock *)v)->magic == kTpScrollMagic) {
+        b = (TpScrollBlock *)v;
+        Say(kScrollShared);
+    } else {
+        b = (TpScrollBlock *)NewPtrSysClear((Size)sizeof *b);
+        if (b == NULL) return;
+        b->magic = kTpScrollMagic;
+        if (NewGestaltValue(kTpScrollSelector, (long)b) != noErr) {
+            DisposePtr((Ptr)b);
+            return;
+        }
     }
-    return best != 0x7FFFFFFFL;
-}
-
-static int InFront(void)
-{
-    ProcessSerialNumber me, front;
-    Boolean same = 0;
-    return GetCurrentProcess(&me) == noErr && GetFrontProcess(&front) == noErr
-        && SameProcess(&me, &front, &same) == noErr && same;
-}
-
-static void Press(EventRecord *e, Boolean *result)
-{
-    WindowRef w = NULL;
-    GrafPtr   port;
-    Point     mouse = LMGetMouseLocation(), local = mouse, at;
-    long      want = gPend;
-    short     where;
-    int       found = 0;
-
-    if (!InFront()) return;
-    if (TickCount() - gPendAt > kStaleTicks || (LMGetMouseButtonState() & 0x80) == 0) {
-        gPend = 0;
-        return;
-    }
-    where = FindWindow(mouse, &w);
-    if (w != NULL && (where == inContent || where == inGrow) && ((WindowPeek)w)->hilited) {
-        GetPort(&port);
-        SetPort((GrafPtr)w);
-        GlobalToLocal(&local);
-        found = FindArrow(w, local, want > 0 ? kControlUpButtonPart : kControlDownButtonPart, &at);
-        if (found) LocalToGlobal(&at);
-        SetPort(port);
-    }
-    if (!found) { gPend = 0; Say(kScrollNoBar); return; }
-
-    gWas   = mouse;
-    gArrow = at;
-    gDir   = want > 0 ? 1 : -1;
-    gTicks = 0;
-    LMSetMouseLocation(at);
-    LMSetMouseButtonState(0);
-    gDown  = 1;
-    PrimeTime((QElemPtr)&gTM, kTickMs);
-
-    e->what       = mouseDown;
-    e->message    = 0;
-    e->when       = TickCount();
-    e->where      = at;
-    e->modifiers &= (EventModifiers)~btnState;  /* set means up */
-    *result       = 1;
-    Say(kScrollPressed);
-}
-
-static void ScrollFilter(EventRecord *e, Boolean *result)
-{
-    if (gPend != 0 && !gDown && e != NULL && e->what == nullEvent && !*result) Press(e, result);
-    if (gOld != NULL) InvokeGetNextEventFilterUPP(e, result, gOld);
-}
-
-/* ---- task level ---- */
-
-static void PointStub(const void *to)
-{
-    /* With nobody before us: at its own RTS. */
-    *(volatile unsigned long *)(gStub + 4) = (unsigned long)(to != NULL ? to : gStub + 2);
-}
-
-static void Install(void)
-{
-    static const unsigned short kCode[4] = { 0x2F3A, 0x0006, 0x4E75, 0x4E71 };
-
-    gFailed    = 1;                             /* until all of it is there; tried once */
-    gTimerUPP  = NewTimerUPP(&ScrollTick);
-    gFilterUPP = NewGetNextEventFilterUPP(&ScrollFilter);
-    gStub      = (unsigned short *)NewPtrSys(12);
-    if (gTimerUPP == NULL || gFilterUPP == NULL || gStub == NULL) { Say(kScrollNoMemory); return; }
-    BlockMove(kCode, gStub, sizeof kCode);
-    gTM.tmAddr     = gTimerUPP;
-    gTM.tmWakeUp   = 0;
-    gTM.tmReserved = 0;
-    InsTime((QElemPtr)&gTM);
-    gOld = LMGetGNEFilter();
-    PointStub(gFilterUPP);
-    LMSetGNEFilter((GetNextEventFilterUPP)gStub);
-    gReady  = 1;
-    gFailed = 0;
+    if (gHook->events == 0 && *kGNEFilter != gHook->entry && !PutFilterIn()) return;
+    gCount = b;
     Say(kScrollReady);
 }
 
 void BT_ScrollServiceAtTask(void)
 {
-    ProcessSerialNumber front;
-    if (gPend == 0 || gDown) return;
-    if (!gReady) { if (gFailed) return; Install(); }
-    /* It may be asleep until something happens. */
-    if (gReady && GetFrontProcess(&front) == noErr) (void)WakeUpProcess(&front);
-}
-
-void BT_ScrollFinalize(void)
-{
-    if (!gReady) return;
-    gPend   = 0;
-    gFailed = 1;
-    BT_ScrollRelease();
-    PointStub(gOld);
-    if ((void *)LMGetGNEFilter() == (void *)gStub) LMSetGNEFilter(gOld);
-    RmvTime((QElemPtr)&gTM);
-    gReady = 0;
-    DisposeTimerUPP(gTimerUPP);
-    DisposeGetNextEventFilterUPP(gFilterUPP);
-    gFailed = 0;                /* the adapter may come back */
+    if (gHook == NULL || gLooked == 0) return;
+    if (gCount == NULL) { GetReady(); return; }
+    if (gHook->handled != 0) Say(kScrollDone);
+    if (gHook->missed  != 0) Say(kScrollMissed);
+    if (gHook->noBar   != 0) Say(kScrollNoBar);
+    if (gHook->outside != 0) Say(kScrollOutside);
 }
